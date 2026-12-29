@@ -87,8 +87,10 @@ API Gateway rejects requests missing either header (401) before any Lambda runs.
 
 ```bash
 npm install
-npm run dev        # Vite on :5173 + local API on :3001 (in-memory data, no AWS needed)
-npm test           # unit tests
+# Vite on :5173 + local API on :3001 (in-memory data, no AWS needed)
+npm run dev
+# unit tests
+npm test
 npm run typecheck
 ```
 
@@ -122,8 +124,10 @@ Email + password sign-up is on by default (`allow_email_password`); set it to `f
 Check the lock-down after deploying:
 
 ```bash
-curl -i "$(terraform -chdir=infra output -raw api_direct_url)/api/me"   # 401: direct access blocked
-curl -i "$(terraform -chdir=infra output -raw site_url)/api/me"         # 401: via CloudFront but not signed in
+# 401: direct access blocked
+curl -i "$(terraform -chdir=infra output -raw api_direct_url)/api/me"
+# 401: via CloudFront but not signed in
+curl -i "$(terraform -chdir=infra output -raw site_url)/api/me"
 ```
 
 Settings are in `infra/variables.tf`.
