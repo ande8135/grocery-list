@@ -1,5 +1,5 @@
 # Both functions ship from the same esbuild output (backend/dist).
-# Run `npm run build -w backend` before `terraform plan/apply` (scripts/deploy.sh does this).
+# Run `npm run build -w backend` before `terraform plan/apply` (deploy.sh does this).
 data "archive_file" "backend" {
   type        = "zip"
   source_dir  = "${path.module}/../backend/dist"

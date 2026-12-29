@@ -1,18 +1,22 @@
-# Copy to terraform.tfvars (git-ignored) and fill in.
+# Copy to infra/terraform.tfvars (git-ignored) and fill in.
+
+# Must be a subdomain of a public Route 53 hosted zone that already exists in this account.
+custom_domain = "grocery-list.andersolutions.net"
 
 # Pick the sign-in domain yourself so you can register Google's redirect URI BEFORE the
 # first apply. Must be unique in the region; no "aws", "amazon" or "cognito" in it.
 # The redirect URI to register will be:
 #   https://<this prefix>.auth.<aws_region>.amazoncognito.com/oauth2/idpresponse
-cognito_domain_prefix = "" # e.g. "smith-groceries"
+cognito_domain_prefix = "andersolutions-grocery-list"
 
 # People can also register with an email + password (Cognito emails them a code). Set false to
 # allow only Google.
 allow_email_password = true
 
 # Google: https://console.cloud.google.com/apis/credentials  (OAuth client, type "Web application")
-google_client_id     = ""
-google_client_secret = ""
+google_client_id = ""
+# Put the secret here, or leave this commented out and use: export TF_VAR_google_client_secret='...'
+# google_client_secret = ""
 
 # --- Not used for now; fill in later to add them (no other changes needed) ---
 

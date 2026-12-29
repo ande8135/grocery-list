@@ -4,6 +4,13 @@ resource "aws_dynamodb_table" "items" {
   hash_key     = "pk"
   range_key    = "sk"
 
+  deletion_protection_enabled = true
+
+  # Holds every household's data: Terraform refuses any plan that would delete or replace it.
+  lifecycle {
+    prevent_destroy = true
+  }
+
   attribute {
     name = "pk"
     type = "S"

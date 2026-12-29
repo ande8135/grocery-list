@@ -30,6 +30,7 @@ resource "aws_cloudfront_distribution" "site" {
   price_class         = var.cloudfront_price_class
   http_version        = "http2and3"
   is_ipv6_enabled     = true
+  aliases             = var.custom_domain == null ? [] : [var.custom_domain]
 
   # --- Static site (S3, private via OAC) ---
   origin {
@@ -84,7 +85,10 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   viewer_certificate {
-    cloudfront_default_certificate = true
+    cloudfront_default_certificate = var.custom_domain == null
+    acm_certificate_arn            = one(aws_acm_certificate_validation.site[*].certificate_arn)
+    ssl_support_method             = var.custom_domain == null ? null : "sni-only"
+    minimum_protocol_version       = var.custom_domain == null ? "TLSv1" : "TLSv1.2_2021"
   }
 
   # Note: no SPA "custom_error_response" on purpose. It applies to every behavior and
