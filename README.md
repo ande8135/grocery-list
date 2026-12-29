@@ -107,7 +107,7 @@ DYNAMODB_ENDPOINT=http://localhost:8000 npm test -w backend
 
 Runs in `us-east-1` at `https://grocery-list.andersolutions.net`. Needs Node 22.12+, Terraform 1.6+, the AWS CLI with credentials for the account that holds the `andersolutions.net` hosted zone, and a Google OAuth web client.
 
-1. **Configure.** `cp infra/terraform.tfvars.example infra/terraform.tfvars` and set `google_client_id`. Give the secret there as `google_client_secret`, or `export TF_VAR_google_client_secret='...'`. Both `*.tfvars` and state are git-ignored.
+1. **Configure.** `cp infra/terraform.tfvars.example infra/terraform.tfvars` and set `google_client_id`. Give `google_client_secret` there, in an `infra/*.auto.tfvars` file (these override `terraform.tfvars`), or with `export TF_VAR_google_client_secret='...'`. Both `*.tfvars` and state are git-ignored.
 2. **Google.** On the OAuth web client, add this Authorized redirect URI:
    `https://andersolutions-grocery-list.auth.us-east-1.amazoncognito.com/oauth2/idpresponse`
 3. **Review**: `./deploy.sh --plan`. It installs, tests, builds and shows the plan, and lists anything that would be destroyed or replaced.

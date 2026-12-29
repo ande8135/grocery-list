@@ -92,6 +92,13 @@ resource "aws_cognito_identity_provider" "google" {
     name     = "name"
     username = "sub"
   }
+
+  lifecycle {
+    precondition {
+      condition     = var.google_client_secret != ""
+      error_message = "google_client_id is set but google_client_secret is empty. Set it in a tfvars file in infra/ or export TF_VAR_google_client_secret."
+    }
+  }
 }
 
 resource "aws_cognito_identity_provider" "apple" {

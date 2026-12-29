@@ -6,8 +6,8 @@
 #   ./deploy.sh --yes    build and apply without asking
 #
 # Needs: Node 22.12+, npm, Terraform 1.6+, the AWS CLI with credentials, and
-# infra/terraform.tfvars (copy infra/terraform.tfvars.example). Put google_client_secret in
-# that file or set TF_VAR_google_client_secret.
+# infra/terraform.tfvars (copy infra/terraform.tfvars.example). google_client_secret can go there,
+# in an infra/*.auto.tfvars file, or in TF_VAR_google_client_secret.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -38,11 +38,6 @@ done
 node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 12) ? 0 : 1)' \
   || die "Node 22.12+ required (found $(node -v))"
 [ -f "$VARS" ] || die "infra/terraform.tfvars is missing (copy infra/terraform.tfvars.example)"
-if [ -z "${TF_VAR_google_client_secret:-}" ] \
-  && grep -Eq '^[[:space:]]*google_client_id[[:space:]]*=[[:space:]]*"[^"]+"' "$VARS" \
-  && ! grep -Eq '^[[:space:]]*google_client_secret[[:space:]]*=[[:space:]]*"[^"]+"' "$VARS"; then
-  die "google_client_id is set but there is no secret: add google_client_secret to infra/terraform.tfvars or export TF_VAR_google_client_secret"
-fi
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)" || die "no working AWS credentials"
 echo "AWS account: $ACCOUNT"
 
