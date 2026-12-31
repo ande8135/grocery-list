@@ -29,6 +29,7 @@ locals {
   # Keep in sync with backend/src/handler.ts (a unit test fails if they drift).
   routes = [
     "GET /api/me",
+    "DELETE /api/me",
     "POST /api/households",
     "GET /api/households/{hid}",
     "POST /api/households/{hid}/invites",

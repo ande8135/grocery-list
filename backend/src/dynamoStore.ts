@@ -15,11 +15,12 @@ import type { GroceryList, Household, Invite, Item, ItemPatch, Member, Membershi
 /**
  * Single-table layout (pk / sk):
  *
- *   USER#<uid>      PROFILE         user (+ ownedHouseholdId once they own one)
+ *   USER#<uid>      PROFILE         user (+ ownedHouseholdId once they own one); a tombstone once deleted
  *   USER#<uid>      HH#<hid>        the user's membership (to list their households)
  *   HH#<hid>        META            household (+ listCount, guarded by a condition)
  *   HH#<hid>        MEMBER#<uid>    household-side membership
  *   HH#<hid>        LIST#<lid>      list
+ *   LIST#<lid>      #GUARD          `seq`, bumped by every add so the item cap holds under concurrency
  *   LIST#<lid>      ITEM#<id>       grocery item
  *   INVITE#<token>  INVITE          invite; `expiresAt` is the table's TTL attribute
  */
@@ -33,6 +34,9 @@ const key = {
 };
 
 type Row = Record<string, unknown>;
+
+const GUARD = "#GUARD"; // sorts before "ITEM#", so one query reads it first
+const MAX_ADD_ATTEMPTS = 10;
 
 /** Which statement (by index) of a failed transaction hit its condition, if any. */
 function failedConditions(err: unknown): boolean[] | null {
@@ -87,27 +91,83 @@ class DynamoItems implements ItemStore {
     return items;
   }
 
-  async create(listId: string, item: Item): Promise<boolean> {
-    try {
-      await this.doc.send(
-        new PutCommand({
+  /**
+   * Counting then writing would let simultaneous adds slip past `max`. So the write is a
+   * transaction that also requires the list's `seq` to be unchanged since the count; if another
+   * add got in first, count again.
+   */
+  async create(listId: string, item: Item, max: number): Promise<"ok" | "exists" | "limit"> {
+    const pk = this.pk(listId);
+    for (let attempt = 0; attempt < MAX_ADD_ATTEMPTS; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, Math.random() * 20 * attempt));
+      const { seq, ids } = await this.snapshot(listId);
+      if (ids.has(item.id)) return "exists";
+      if (ids.size >= max) return "limit";
+      try {
+        await this.doc.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                Update: {
+                  TableName: this.table,
+                  Key: { pk, sk: GUARD },
+                  UpdateExpression: "SET #seq = :next",
+                  ConditionExpression: seq === 0 ? "attribute_not_exists(#seq)" : "#seq = :seen",
+                  ExpressionAttributeNames: { "#seq": "seq" },
+                  ExpressionAttributeValues: { ":next": seq + 1, ...(seq === 0 ? {} : { ":seen": seq }) },
+                },
+              },
+              {
+                Put: {
+                  TableName: this.table,
+                  Item: {
+                    pk,
+                    sk: `ITEM#${item.id}`,
+                    name: item.name,
+                    checked: item.checked,
+                    createdAt: item.createdAt,
+                    updatedAt: item.updatedAt,
+                  },
+                  ConditionExpression: "attribute_not_exists(pk)",
+                },
+              },
+            ],
+          }),
+        );
+        return "ok";
+      } catch (err) {
+        // Lost a race on the guard (or collided mid-transaction): go round again.
+        if (!(err instanceof TransactionCanceledException)) throw err;
+        if (failedConditions(err)?.[1]) return "exists";
+      }
+    }
+    throw new Error("Could not add the item: the list is too busy");
+  }
+
+  /** The guard's current value and the ids on the list, strongly consistent. */
+  private async snapshot(listId: string): Promise<{ seq: number; ids: Set<string> }> {
+    let seq = 0;
+    const ids = new Set<string>();
+    let startKey: Row | undefined;
+    do {
+      const res = await this.doc.send(
+        new QueryCommand({
           TableName: this.table,
-          Item: {
-            pk: this.pk(listId),
-            sk: `ITEM#${item.id}`,
-            name: item.name,
-            checked: item.checked,
-            createdAt: item.createdAt,
-            updatedAt: item.updatedAt,
-          },
-          ConditionExpression: "attribute_not_exists(pk)",
+          KeyConditionExpression: "pk = :pk",
+          ExpressionAttributeValues: { ":pk": this.pk(listId) },
+          ProjectionExpression: "sk, #seq",
+          ExpressionAttributeNames: { "#seq": "seq" },
+          ConsistentRead: true,
+          ExclusiveStartKey: startKey,
         }),
       );
-      return true;
-    } catch (err) {
-      if (err instanceof ConditionalCheckFailedException) return false;
-      throw err;
-    }
+      for (const row of res.Items ?? []) {
+        if (row.sk === GUARD) seq = Number(row.seq);
+        else ids.add(String(row.sk).slice("ITEM#".length));
+      }
+      startKey = res.LastEvaluatedKey;
+    } while (startKey);
+    return { seq, ids };
   }
 
   async update(listId: string, id: string, patch: ItemPatch, now: string): Promise<Item | null> {
@@ -173,6 +233,7 @@ class DynamoItems implements ItemStore {
       listId,
       (await this.list(listId)).map((i) => i.id),
     );
+    await this.doc.send(new DeleteCommand({ TableName: this.table, Key: { pk: this.pk(listId), sk: GUARD } }));
   }
 }
 
@@ -213,18 +274,58 @@ export class DynamoStore implements Store {
 
   // ---------- users ----------
 
-  async upsertUser(u: { userId: string; email: string; name: string }, now: string): Promise<User> {
-    const res = await this.doc.send(
+  async upsertUser(u: { userId: string; email: string; name: string }, now: string): Promise<User | null> {
+    try {
+      const res = await this.doc.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: key.user(u.userId),
+          UpdateExpression: "SET #userId = :userId, #email = :email, #name = :name, #createdAt = if_not_exists(#createdAt, :now)",
+          ConditionExpression: "attribute_not_exists(#deletedAt)",
+          ExpressionAttributeNames: {
+            "#userId": "userId",
+            "#email": "email",
+            "#name": "name",
+            "#createdAt": "createdAt",
+            "#deletedAt": "deletedAt",
+          },
+          ExpressionAttributeValues: { ":userId": u.userId, ":email": u.email, ":name": u.name, ":now": now },
+          ReturnValues: "ALL_NEW",
+        }),
+      );
+      return strip<User>(res.Attributes);
+    } catch (err) {
+      if (err instanceof ConditionalCheckFailedException) return null;
+      throw err;
+    }
+  }
+
+  async markUserDeleting(userId: string, now: string): Promise<void> {
+    await this.doc.send(
       new UpdateCommand({
         TableName: this.table,
-        Key: key.user(u.userId),
-        UpdateExpression: "SET #userId = :userId, #email = :email, #name = :name, #createdAt = if_not_exists(#createdAt, :now)",
-        ExpressionAttributeNames: { "#userId": "userId", "#email": "email", "#name": "name", "#createdAt": "createdAt" },
-        ExpressionAttributeValues: { ":userId": u.userId, ":email": u.email, ":name": u.name, ":now": now },
-        ReturnValues: "ALL_NEW",
+        Key: key.user(userId),
+        UpdateExpression: "SET #deletedAt = if_not_exists(#deletedAt, :now)",
+        ExpressionAttributeNames: { "#deletedAt": "deletedAt" },
+        ExpressionAttributeValues: { ":now": now },
       }),
     );
-    return strip<User>(res.Attributes) as User;
+  }
+
+  async finishUserDeletion(userId: string, now: string, expiresAt: number): Promise<void> {
+    await this.doc.send(
+      new PutCommand({ TableName: this.table, Item: { ...key.user(userId), userId, deletedAt: now, expiresAt } }),
+    );
+  }
+
+  async deleteHousehold(hid: string): Promise<void> {
+    // META goes first: without it no list can be created and no invite accepted.
+    await this.doc.send(new DeleteCommand({ TableName: this.table, Key: key.hh(hid) }));
+    for (const member of await this.listMembers(hid)) await this.removeMember(hid, member.userId);
+    for (const list of await this.listLists(hid)) {
+      await this.items.clearAll(list.id);
+      await this.doc.send(new DeleteCommand({ TableName: this.table, Key: key.list(hid, list.id) }));
+    }
   }
 
   getUser(userId: string) {
@@ -446,13 +547,21 @@ export class DynamoStore implements Store {
                 ConditionExpression: "attribute_not_exists(pk)",
               },
             },
+            // The household may have been deleted since the invite was made.
+            {
+              ConditionCheck: {
+                TableName: this.table,
+                Key: key.hh(member.householdId),
+                ConditionExpression: "attribute_exists(pk)",
+              },
+            },
           ],
         }),
       );
       return "ok" as const;
     } catch (err) {
       const failed = failedConditions(err);
-      if (failed?.[0]) return "invalid" as const;
+      if (failed?.[0] || failed?.[3]) return "invalid" as const;
       if (failed?.[1] || failed?.[2]) return "already-member" as const;
       throw err;
     }

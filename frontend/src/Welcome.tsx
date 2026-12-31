@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { api } from "./api";
+import { DeleteAccount } from "./DeleteAccount";
 import { BagIcon } from "./icons";
 import type { HouseholdDetail, InvitePreview, Me } from "./types";
 
@@ -97,6 +98,8 @@ export function Welcome({
       <button className="link-btn center" onClick={onSignOut}>
         Sign out
       </button>
+      {/* Anyone without a household can't own one, so there's nothing else to warn about. */}
+      <DeleteAccount owned={null} onDeleted={onSignOut} />
     </div>
   );
 }

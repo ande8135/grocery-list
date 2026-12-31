@@ -13,7 +13,12 @@ import { createHandler, ROUTE_KEYS } from "./handler";
 import { MemoryStore } from "./memoryStore";
 import { Service } from "./service";
 
-const handler = createHandler(new Service(new MemoryStore()));
+// A deleted dev person comes back under a new id, as a new Cognito sign-up would.
+const deletions = new Map<string, number>();
+const identity = {
+  deleteUser: async (name: string) => void deletions.set(name, (deletions.get(name) ?? 0) + 1),
+};
+const handler = createHandler(new Service(new MemoryStore(), identity));
 const port = Number(process.env.PORT ?? 3001);
 
 const routes = ROUTE_KEYS.map((key) => {
@@ -50,7 +55,8 @@ createServer(async (req, res) => {
       authorizer: devUser
         ? {
             lambda: {
-              userId: `dev-${devUser}`,
+              userId: `dev-${devUser}-${deletions.get(devUser) ?? 0}`,
+              username: devUser,
               email: `${devUser}@example.test`,
               name: devUser[0]!.toUpperCase() + devUser.slice(1),
             },

@@ -10,6 +10,21 @@ export const CloseIcon = () => (
     <path d="M6 6l12 12M18 6L6 18" />
   </svg>
 );
+export const PencilIcon = () => (
+  <svg viewBox="0 0 24 24" {...base} strokeWidth="2.5" aria-hidden="true">
+    <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
+  </svg>
+);
+export const InstallIcon = () => (
+  <svg viewBox="0 0 24 24" {...base} strokeWidth="2.5" aria-hidden="true">
+    <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14" />
+  </svg>
+);
+export const ShareIcon = () => (
+  <svg viewBox="0 0 24 24" {...base} strokeWidth="2" aria-label="Share">
+    <path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" />
+  </svg>
+);
 export const PlusIcon = () => (
   <svg viewBox="0 0 24 24" {...base} strokeWidth="3">
     <path d="M12 5v14M5 12h14" />

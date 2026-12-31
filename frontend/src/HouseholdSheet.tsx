@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { api } from "./api";
+import { DeleteAccount } from "./DeleteAccount";
 import { CheckIcon, CloseIcon } from "./icons";
 import { Sheet } from "./Sheet";
 import type { HouseholdDetail, Me } from "./types";
@@ -14,6 +15,7 @@ export function HouseholdSheet({
   onLeft,
   onCreated,
   onSignOut,
+  onAccountDeleted,
 }: {
   me: Me["user"];
   detail: HouseholdDetail;
@@ -24,6 +26,7 @@ export function HouseholdSheet({
   onLeft: () => void;
   onCreated: (h: HouseholdDetail) => void;
   onSignOut: () => void;
+  onAccountDeleted: () => void;
 }) {
   const hid = detail.household.id;
   const isOwner = detail.household.role === "owner";
@@ -187,6 +190,7 @@ export function HouseholdSheet({
         <button className="btn btn-text" onClick={onSignOut}>
           Sign out
         </button>
+        <DeleteAccount owned={households.find((h) => h.role === "owner") ?? null} onDeleted={onAccountDeleted} />
       </div>
     </Sheet>
   );

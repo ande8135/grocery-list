@@ -14,7 +14,7 @@ export interface Me {
 }
 
 export interface HouseholdDetail {
-  household: { id: string; name: string; ownerId: string; role: Role; maxLists: number };
+  household: { id: string; name: string; ownerId: string; role: Role; maxLists: number; maxItems: number };
   members: { userId: string; name: string; email: string; role: Role }[];
   lists: { id: string; name: string }[];
 }

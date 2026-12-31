@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import { devSignIn, startSignIn } from "./auth";
 import type { AppConfig } from "./config";
 import { BagIcon } from "./icons";
+import { InstallButton } from "./InstallButton";
 
 export function SignIn({ cfg, notice }: { cfg: AppConfig; notice?: string | null }) {
   const [custom, setCustom] = useState("");
@@ -60,6 +61,7 @@ export function SignIn({ cfg, notice }: { cfg: AppConfig; notice?: string | null
           </>
         )}
       </div>
+      <InstallButton />
     </div>
   );
 }

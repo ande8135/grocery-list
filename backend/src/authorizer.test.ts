@@ -14,8 +14,14 @@ describe("authorizer", () => {
   it("allows CloudFront traffic with a valid token and passes the identity on", async () => {
     expect(await authorize(headers({ "x-origin-verify": SECRET, authorization: "Bearer valid.jwt.token" }))).toEqual({
       isAuthorized: true,
-      context: { userId: "abc-123", email: "pat@example.test", name: "Pat" },
+      context: { userId: "abc-123", username: "abc-123", email: "pat@example.test", name: "Pat" },
     });
+  });
+
+  it("passes on Cognito's username, which differs for Google sign-ins", async () => {
+    const google = createAuthorizer(SECRET, async () => ({ sub: "abc", "cognito:username": "Google_123" }));
+    const res = await google(headers({ "x-origin-verify": SECRET, authorization: "Bearer t" }));
+    expect(res).toMatchObject({ context: { userId: "abc", username: "Google_123" } });
   });
 
   it("denies a valid token that did not come through CloudFront", async () => {

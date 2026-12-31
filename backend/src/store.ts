@@ -12,8 +12,8 @@ import type {
 /** Items belong to a list. */
 export interface ItemStore {
   list(listId: string): Promise<Item[]>;
-  /** Returns false when an item with that id already exists. */
-  create(listId: string, item: Item): Promise<boolean>;
+  /** "exists" when that id is taken, "limit" when the list already has `max` items. */
+  create(listId: string, item: Item, max: number): Promise<"ok" | "exists" | "limit">;
   /** Returns the updated item, or null when it does not exist. */
   update(listId: string, id: string, patch: ItemPatch, now: string): Promise<Item | null>;
   remove(listId: string, id: string): Promise<void>;
@@ -27,15 +27,21 @@ export interface ItemStore {
  * Storage port. Every method that touches more than one record is atomic
  * (a DynamoDB transaction in AWS), because the household rules are invariants:
  *  - a user owns at most one household,
- *  - a household has at most `max` lists,
+ *  - a household has at most `max` lists, and a list at most `max` items,
  *  - an invite can be used once.
  * Authorization lives in the service; the store only enforces those invariants.
  */
 export interface Store {
   items: ItemStore;
 
-  upsertUser(user: { userId: string; email: string; name: string }, now: string): Promise<User>;
+  /** Null when the account has been deleted. */
+  upsertUser(user: { userId: string; email: string; name: string }, now: string): Promise<User | null>;
   getUser(userId: string): Promise<User | null>;
+  markUserDeleting(userId: string, now: string): Promise<void>;
+  /** Replaces the profile (name, email) with a bare tombstone that expires at `expiresAt` (epoch seconds). */
+  finishUserDeletion(userId: string, now: string, expiresAt: number): Promise<void>;
+  /** Deletes a household with its members, lists and items. Safe to repeat after a partial failure. */
+  deleteHousehold(householdId: string): Promise<void>;
 
   /** "already-owner" when the user already owns a household (nothing is written). */
   createHousehold(args: { household: Household; owner: Member; firstList: GroceryList }): Promise<"ok" | "already-owner">;

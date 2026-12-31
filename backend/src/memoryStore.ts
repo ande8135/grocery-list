@@ -11,11 +11,12 @@ class MemoryItems implements ItemStore {
   async list(listId: string) {
     return [...this.forList(listId).values()].map((i) => ({ ...i }));
   }
-  async create(listId: string, item: Item) {
+  async create(listId: string, item: Item, max: number) {
     const m = this.forList(listId);
-    if (m.has(item.id)) return false;
+    if (m.has(item.id)) return "exists" as const;
+    if (m.size >= max) return "limit" as const;
     m.set(item.id, { ...item });
-    return true;
+    return "ok" as const;
   }
   async update(listId: string, id: string, patch: ItemPatch, now: string) {
     const m = this.forList(listId);
@@ -55,6 +56,7 @@ export class MemoryStore implements Store {
 
   async upsertUser(u: { userId: string; email: string; name: string }, now: string) {
     const existing = this.users.get(u.userId);
+    if (existing?.deletedAt) return null;
     const user: User = { ...existing, ...u, createdAt: existing?.createdAt ?? now };
     this.users.set(u.userId, user);
     return { ...user };
@@ -62,6 +64,23 @@ export class MemoryStore implements Store {
   async getUser(userId: string) {
     const u = this.users.get(userId);
     return u ? { ...u } : null;
+  }
+
+  async markUserDeleting(userId: string, now: string) {
+    const user = this.users.get(userId) ?? { userId, email: "", name: "", createdAt: now };
+    this.users.set(userId, { ...user, deletedAt: user.deletedAt ?? now });
+  }
+  async finishUserDeletion(userId: string, now: string) {
+    this.users.set(userId, { userId, email: "", name: "", createdAt: now, deletedAt: now });
+  }
+  async deleteHousehold(householdId: string) {
+    this.households.delete(householdId);
+    for (const [k, m] of this.members) if (m.householdId === householdId) this.members.delete(k);
+    for (const [k, l] of this.lists) {
+      if (l.householdId !== householdId) continue;
+      await this.items.clearAll(l.id);
+      this.lists.delete(k);
+    }
   }
 
   async createHousehold({ household, owner, firstList }: { household: Household; owner: Member; firstList: GroceryList }) {
@@ -135,7 +154,7 @@ export class MemoryStore implements Store {
   }
   async acceptInvite(invite: Invite, member: Member, nowSeconds: number) {
     const current = this.invites.get(invite.token);
-    if (!current || current.expiresAt <= nowSeconds) return "invalid" as const;
+    if (!current || current.expiresAt <= nowSeconds || !this.households.has(current.householdId)) return "invalid" as const;
     if (this.members.has(`${member.householdId}/${member.userId}`)) return "already-member" as const;
     this.invites.delete(invite.token);
     this.members.set(`${member.householdId}/${member.userId}`, { ...member });

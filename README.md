@@ -16,6 +16,8 @@ They use the app's real stylesheet, so what you see is what ships.
 - **Sign in** with Google, or register with an email address and password (Cognito emails a verification code). Apple and any other OIDC provider can be added later in Terraform.
 - A **household** is the unit of sharing. A person can **own at most one** household, and can be a **member of any number** of others (by invitation).
 - A household can hold up to **10 lists** (Groceries, Costco, Hardware...). Lists belong to the household, so every member sees them.
+- A list can hold up to **100 items**, checked ones included. Clearing checked items makes room.
+- To rename or delete a list, tap its tab while it's selected. Deleting asks first only if something on it is unchecked.
 - **Invites** are links the owner creates and sends however they like. A link works once and expires after 7 days.
 
 | | Owner | Member |
@@ -26,7 +28,9 @@ They use the app's real stylesheet, so what you see is what ships.
 | Create invite links, remove members | yes | no |
 | Leave the household | no | yes |
 
-Households can't be deleted and ownership can't be transferred yet, which is how "a user can only ever own one household" stays simple and true.
+Ownership can't be transferred, and a household is only deleted along with its owner's account, which is how "a user can only ever own one household" stays simple and true.
+
+**Deleting an account** (in the household sheet, or on the welcome screen) removes the Cognito sign-in, the profile and every membership. If the person owns a household, it and all its lists are deleted for everyone. Database backups (point-in-time recovery) still hold the data for up to 35 days. Someone who signed up with both Google and email has two accounts and deletes each one.
 
 ## How it works
 
@@ -50,6 +54,7 @@ All routes are under `/api` and need a signed-in user.
 | | |
 |---|---|
 | `GET /me` | Current user and their households (creates the profile on first call) |
+| `DELETE /me` | Delete the caller's account |
 | `POST /households` | Create your household (409 if you already own one) |
 | `GET /households/{hid}` | Members and lists |
 | `POST /households/{hid}/invites` | Owner: new invite link token |
@@ -70,9 +75,10 @@ Someone who isn't in a household gets 404 for anything inside it, so ids never r
 | `HH#<hid>` | `MEMBER#<uid>` | household-side membership |
 | `HH#<hid>` | `LIST#<lid>` | list |
 | `LIST#<lid>` | `ITEM#<id>` | grocery item |
+| `LIST#<lid>` | `#GUARD` | counter that keeps simultaneous adds under the item limit |
 | `INVITE#<token>` | `INVITE` | invite; `expiresAt` is the table's TTL attribute |
 
-The three rules are enforced with DynamoDB conditions inside transactions, so they hold even with simultaneous requests: one owned household per user (condition on the user profile), at most 10 lists (condition on `listCount`, changed together with the new list), invites usable once (the invite is deleted in the same transaction that adds the member).
+These rules are enforced with DynamoDB conditions inside transactions, so they hold even with simultaneous requests: one owned household per user (condition on the user profile), at most 10 lists (condition on `listCount`, changed together with the new list), invites usable once (the invite is deleted in the same transaction that adds the member), at most 100 items (each add requires that no other add happened since the items were counted).
 
 ### Who can call the API
 
@@ -140,7 +146,8 @@ Settings are in `infra/variables.tf`.
 - `username_attributes` can't change on an existing user pool. If you deployed an earlier version of this branch, applying this change **replaces the pool and its users**.
 - Tokens are kept in the browser's `localStorage`. They can only read and edit grocery lists, and expire after an hour (refreshed automatically for 30 days).
 - Sign-in buttons are plain text. Before sharing the app publicly, check Google's branding guidelines for their official button style.
-- Not included yet: deleting a household, transferring ownership, emailing invites, offline mode, editing an item's name from the UI (the API supports it).
+- On phones, "Add to Home Screen" installs the app in one tap on Android; on iPhone and iPad it shows the steps, since Safari has no install API.
+- Not included yet: transferring ownership, emailing invites, offline mode, editing an item's name from the UI (the API supports it).
 
 ## Voice dictation
 

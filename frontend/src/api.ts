@@ -47,6 +47,7 @@ const li = (hid: string, lid: string) => `${hh(hid)}/lists/${encodeURIComponent(
 
 export const api = {
   me: () => request<Me>("/me"),
+  deleteAccount: () => request<void>("/me", { method: "DELETE" }),
 
   createHousehold: (name: string) => request<HouseholdDetail>("/households", { method: "POST", body: { name } }),
   household: (hid: string) => request<HouseholdDetail>(hh(hid)),

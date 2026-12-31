@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { HouseholdSheet } from "./HouseholdSheet";
-import { ChevronIcon, CheckIcon, CloseIcon, MicIcon, PlusIcon, StopIcon, BagIcon } from "./icons";
+import { InstallButton } from "./InstallButton";
+import { ChevronIcon, CheckIcon, CloseIcon, MicIcon, PencilIcon, PlusIcon, StopIcon, BagIcon } from "./icons";
 import { ListSheet } from "./ListSheet";
 import { parseItems } from "./parseItems";
 import type { HouseholdDetail, Item, Me } from "./types";
@@ -45,7 +46,7 @@ export function Home({
   onCreatedHousehold: (h: HouseholdDetail) => void;
   onSignOut: () => void;
 }) {
-  const { detail, refresh } = useHousehold(hid);
+  const { detail, refresh } = useHousehold(hid, onAccountChanged);
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem(listKey(hid)));
   const [sheet, setSheet] = useState<null | "household" | "new-list" | "edit-list">(null);
 
@@ -107,6 +108,7 @@ export function Home({
             onCreatedHousehold(h);
           }}
           onSignOut={onSignOut}
+          onAccountDeleted={onSignOut}
         />
       )}
       {detail && (sheet === "new-list" || sheet === "edit-list") && (
@@ -143,7 +145,11 @@ function ListScreen({
   onNewList: () => void;
   onEditList: () => void;
 }) {
-  const { items, status, add, toggle, remove, clearChecked } = useItems(hid, list.id);
+  const { items, status, notice, add, toggle, remove, clearChecked } = useItems(
+    hid,
+    list.id,
+    detail.household.maxItems,
+  );
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -160,8 +166,7 @@ function ListScreen({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    add(text);
-    setText("");
+    if (add(text)) setText("");
     inputRef.current?.focus(); // keep the keyboard up so several items can be added quickly
   };
 
@@ -184,11 +189,14 @@ function ListScreen({
   return (
     <div className="app">
       <header className="header">
-        <button className="hh-pill" onClick={onOpenHousehold} aria-label="Household settings">
-          <span className="avatar sm">{detail.household.name.charAt(0).toUpperCase()}</span>
-          <span>{detail.household.name}</span>
-          <ChevronIcon />
-        </button>
+        <div className="header-top">
+          <button className="hh-pill" onClick={onOpenHousehold} aria-label="Household settings">
+            <span className="avatar sm">{detail.household.name.charAt(0).toUpperCase()}</span>
+            <span className="hh-name">{detail.household.name}</span>
+            <ChevronIcon />
+          </button>
+          <InstallButton />
+        </div>
         <h1>{list.name}</h1>
         <p>{subtitle}</p>
       </header>
@@ -200,8 +208,10 @@ function ListScreen({
             className={`tab${l.id === list.id ? " active" : ""}`}
             onClick={() => (l.id === list.id ? onEditList() : onSelectList(l.id))}
             aria-current={l.id === list.id}
+            title={l.id === list.id ? "Rename or delete this list" : undefined}
           >
             {l.name}
+            {l.id === list.id && <PencilIcon />}
           </button>
         ))}
         {canAddList && (
@@ -212,6 +222,7 @@ function ListScreen({
       </nav>
 
       {dictation.error && <div className="banner" role="alert">{dictation.error}</div>}
+      {notice && <div className="banner" role="alert">{notice}</div>}
       {status === "error" && <div className="banner" role="status">Can’t reach the server — retrying…</div>}
 
       <main className="main">

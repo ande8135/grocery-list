@@ -4,9 +4,9 @@ import { Service } from "./service";
 import { storeFactories } from "./testStores";
 import type { AuthUser } from "./types";
 
-const alice: AuthUser = { userId: "u-alice", email: "alice@example.test", name: "Alice" };
-const bob: AuthUser = { userId: "u-bob", email: "bob@example.test", name: "Bob" };
-const carol: AuthUser = { userId: "u-carol", email: "carol@example.test", name: "Carol" };
+const alice: AuthUser = { userId: "u-alice", username: "n-alice", email: "alice@example.test", name: "Alice" };
+const bob: AuthUser = { userId: "u-bob", username: "n-bob", email: "bob@example.test", name: "Bob" };
+const carol: AuthUser = { userId: "u-carol", username: "n-carol", email: "carol@example.test", name: "Carol" };
 
 async function status(p: Promise<unknown>): Promise<number> {
   try {
@@ -21,10 +21,13 @@ async function status(p: Promise<unknown>): Promise<number> {
 describe.each(storeFactories)("household rules (%s store)", (_name, createStore) => {
   let svc: Service;
   let nowMs: number;
+  let deletedSignIns: string[];
 
   beforeEach(async () => {
     nowMs = Date.UTC(2026, 0, 1);
-    svc = new Service(await createStore(), () => new Date(nowMs));
+    deletedSignIns = [];
+    const identity = { deleteUser: async (username: string) => void deletedSignIns.push(username) };
+    svc = new Service(await createStore(), identity, () => new Date(nowMs));
   });
 
   const setup = async () => {
@@ -227,6 +230,70 @@ describe.each(storeFactories)("household rules (%s store)", (_name, createStore)
       expect(await status(svc.createItem(alice, hid, lid, { name: " " }))).toBe(400);
       expect(await status(svc.updateItem(alice, hid, lid, "nope", { checked: true }))).toBe(404);
       expect(await status(svc.updateItem(alice, hid, lid, "nope", {}))).toBe(400);
+    });
+  });
+
+  describe("item limit", () => {
+    const fill = async (hid: string, lid: string, count: number) => {
+      for (let i = 0; i < count; i++) await svc.createItem(alice, hid, lid, { name: `Item ${i}` });
+    };
+
+    it("holds at most 100 items per list, checked ones included", async () => {
+      const { hid, lid } = await setup();
+      const other = await svc.createList(alice, hid, { name: "Other" });
+      await fill(hid, lid, 100);
+      const [first] = await svc.listItems(alice, hid, lid);
+      await svc.updateItem(alice, hid, lid, first!.id, { checked: true });
+      expect(await status(svc.createItem(alice, hid, lid, { name: "One too many" }))).toBe(409);
+      expect(await status(svc.createItem(alice, hid, other.id, { name: "Elsewhere" }))).toBe(200);
+
+      await svc.clearChecked(alice, hid, lid);
+      expect(await status(svc.createItem(alice, hid, lid, { name: "Room again" }))).toBe(200);
+      expect(await svc.listItems(alice, hid, lid)).toHaveLength(100);
+    });
+
+    it("holds the limit when adds arrive at once", async () => {
+      const { hid, lid } = await setup();
+      await fill(hid, lid, 98);
+      const results = await Promise.all(
+        Array.from({ length: 6 }, (_, i) => status(svc.createItem(alice, hid, lid, { name: `Burst ${i}` }))),
+      );
+      expect(results.sort()).toEqual([200, 200, 409, 409, 409, 409]);
+      expect(await svc.listItems(alice, hid, lid)).toHaveLength(100);
+    });
+  });
+
+  describe("deleting an account", () => {
+    it("removes the owner's household for everyone", async () => {
+      const { hid, lid } = await setup();
+      await join(bob, hid);
+      await svc.createItem(alice, hid, lid, { name: "Milk" });
+      const { token } = await svc.createInvite(alice, hid);
+
+      await svc.deleteAccount(alice);
+
+      expect(deletedSignIns).toEqual(["n-alice"]);
+      expect((await svc.me(bob)).households).toEqual([]);
+      expect(await status(svc.getHousehold(bob, hid))).toBe(404);
+      expect(await status(svc.listItems(bob, hid, lid))).toBe(404);
+      expect(await status(svc.previewInvite(carol, token))).toBe(404);
+      expect(await status(svc.acceptInvite(carol, token))).toBe(404);
+    });
+
+    it("only leaves households the person joined", async () => {
+      const { hid } = await setup();
+      await join(bob, hid);
+      await svc.deleteAccount(bob);
+      expect((await svc.getHousehold(alice, hid)).members.map((m) => m.userId)).toEqual(["u-alice"]);
+      expect(deletedSignIns).toEqual(["n-bob"]);
+    });
+
+    it("can't be undone by a token that is still valid, and can be repeated", async () => {
+      await setup();
+      await svc.deleteAccount(alice);
+      expect(await status(svc.me(alice))).toBe(410);
+      expect(await status(svc.createHousehold(alice, { name: "Back again" }))).toBe(410);
+      expect(await status(svc.deleteAccount(alice))).toBe(200);
     });
   });
 });

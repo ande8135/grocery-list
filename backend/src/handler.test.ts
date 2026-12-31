@@ -8,7 +8,7 @@ import { Service } from "./service";
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
-  handler = createHandler(new Service(new MemoryStore()));
+  handler = createHandler(new Service(new MemoryStore(), { deleteUser: async () => {} }));
 });
 
 async function call(
@@ -62,6 +62,12 @@ describe("HTTP layer", () => {
     expect((await call("POST /api/invites/{token}/accept", { user: "bob", params: { token } })).status).toBe(201);
     expect((await call("DELETE /api/households/{hid}/members/{uid}", { user: "bob", params: { hid, uid: "u-bob" } })).status).toBe(204);
     expect((await call("GET /api/households/{hid}", { user: "bob", params: { hid } })).status).toBe(404);
+  });
+
+  it("deletes the caller's account", async () => {
+    await call("GET /api/me");
+    expect((await call("DELETE /api/me")).status).toBe(204);
+    expect((await call("GET /api/me")).status).toBe(410);
   });
 
   it("covers exactly the routes API Gateway declares in Terraform", () => {

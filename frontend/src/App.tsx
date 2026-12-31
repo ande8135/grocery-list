@@ -73,6 +73,7 @@ export default function App() {
 function Account({ cfg }: { cfg: AppConfig }) {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [halfDeleted, setHalfDeleted] = useState(false);
   const [hid, setHid] = useState<string | null>(() => store.get(HH_KEY));
   const [invite, setInvite] = useState<{ token: string; preview: InvitePreview } | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -88,9 +89,19 @@ function Account({ cfg }: { cfg: AppConfig }) {
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return; // session ended; the sign-in screen takes over
+      if (err instanceof ApiError && err.status === 410) setHalfDeleted(true);
       setError((err as Error).message);
     }
   }, []);
+
+  const finishDeleting = async () => {
+    try {
+      await api.deleteAccount();
+      logOut();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
 
   const startInvite = useCallback(async (token: string) => {
     try {
@@ -133,9 +144,15 @@ function Account({ cfg }: { cfg: AppConfig }) {
     return (
       <div className="app center-screen">
         <div className="banner" role="alert">{error}</div>
-        <button className="btn btn-secondary" onClick={() => void loadMe()}>
-          Try again
-        </button>
+        {halfDeleted ? (
+          <button className="btn btn-danger" onClick={() => void finishDeleting()}>
+            Finish deleting my account
+          </button>
+        ) : (
+          <button className="btn btn-secondary" onClick={() => void loadMe()}>
+            Try again
+          </button>
+        )}
         <button className="link-btn center" onClick={logOut}>Sign out</button>
       </div>
     );

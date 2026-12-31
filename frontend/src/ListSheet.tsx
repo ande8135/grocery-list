@@ -45,6 +45,25 @@ export function ListSheet({
     });
   };
 
+  // Only asks first if something on the list still needs getting.
+  const deleteList = async (list: { id: string; name: string }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const open = (await api.items(hid, list.id)).filter((i) => !i.checked).length;
+      const items = open === 1 ? "1 unchecked item" : `${open} unchecked items`;
+      if (open > 0 && !window.confirm(`“${list.name}” still has ${items}. Delete the list anyway?`)) {
+        setBusy(false);
+        return;
+      }
+      await api.deleteList(hid, list.id);
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
   const full = !editing && detail.lists.length >= detail.household.maxLists;
 
   return (
@@ -72,18 +91,7 @@ export function ListSheet({
         </form>
       )}
       {editing && isOwner && detail.lists.length > 1 && (
-        <button
-          className="btn btn-danger"
-          disabled={busy}
-          onClick={() => {
-            if (window.confirm(`Delete “${editing.name}” and everything on it?`)) {
-              void run(async () => {
-                await api.deleteList(hid, editing.id);
-                return undefined;
-              });
-            }
-          }}
-        >
+        <button className="btn btn-danger" disabled={busy} onClick={() => void deleteList(editing)}>
           Delete list
         </button>
       )}

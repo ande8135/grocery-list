@@ -44,6 +44,12 @@ data "aws_iam_policy_document" "api" {
     ]
     resources = [aws_dynamodb_table.items.arn]
   }
+
+  # Account deletion.
+  statement {
+    actions   = ["cognito-idp:AdminDeleteUser"]
+    resources = [aws_cognito_user_pool.main.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -75,7 +81,8 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = {
-      TABLE_NAME = aws_dynamodb_table.items.name
+      TABLE_NAME   = aws_dynamodb_table.items.name
+      USER_POOL_ID = aws_cognito_user_pool.main.id
     }
   }
 

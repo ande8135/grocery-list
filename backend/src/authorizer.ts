@@ -42,7 +42,9 @@ export function createAuthorizer(secret: string, verify: VerifyToken) {
       const claims = await verify(match[1]!);
       const email = typeof claims.email === "string" ? claims.email : "";
       const name = typeof claims.name === "string" && claims.name ? claims.name : email.split("@")[0] || "Someone";
-      return { isAuthorized: true, context: { userId: claims.sub, email, name } };
+      const cognitoUsername = claims["cognito:username"];
+      const username = typeof cognitoUsername === "string" && cognitoUsername ? cognitoUsername : claims.sub;
+      return { isAuthorized: true, context: { userId: claims.sub, username, email, name } };
     } catch {
       return { isAuthorized: false };
     }

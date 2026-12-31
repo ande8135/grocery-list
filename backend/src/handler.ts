@@ -16,6 +16,10 @@ const noContent = (): Result => ({ status: 204 });
 /** Route table. API Gateway's routes (infra/api_gateway.tf) must match these keys; a test checks it. */
 const routes: Record<string, (c: Ctx) => Promise<Result>> = {
   "GET /api/me": async (c) => ok(await c.svc.me(c.user)),
+  "DELETE /api/me": async (c) => {
+    await c.svc.deleteAccount(c.user);
+    return noContent();
+  },
 
   "POST /api/households": async (c) => ok(await c.svc.createHousehold(c.user, c.body()), 201),
   "GET /api/households/{hid}": async (c) => ok(await c.svc.getHousehold(c.user, c.p.hid!)),
@@ -76,6 +80,7 @@ function authUser(event: APIGatewayProxyEventV2): AuthUser {
   if (!ctx || typeof ctx.userId !== "string" || !ctx.userId) throw new HttpError(401, "Not signed in");
   return {
     userId: ctx.userId,
+    username: typeof ctx.username === "string" && ctx.username ? ctx.username : ctx.userId,
     email: typeof ctx.email === "string" ? ctx.email : "",
     name: typeof ctx.name === "string" && ctx.name ? ctx.name : "Someone",
   };

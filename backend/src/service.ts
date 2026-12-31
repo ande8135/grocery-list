@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { HttpError } from "./errors";
+import type { Identity } from "./identity";
 import type { Store } from "./store";
 import {
   type AuthUser,
@@ -7,11 +8,14 @@ import {
   INVITE_TTL_SECONDS,
   type Invite,
   type Item,
+  MAX_ITEMS_PER_LIST,
   MAX_LISTS_PER_HOUSEHOLD,
   type Member,
 } from "./types";
 
 const ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
+/** Comfortably longer than a Cognito ID token (1 hour) stays valid. */
+const TOMBSTONE_SECONDS = 24 * 60 * 60;
 
 /** Collapse whitespace, drop control characters, enforce a length. */
 export function cleanText(value: unknown, label: string, max: number): string {
@@ -34,6 +38,7 @@ const notFound = () => new HttpError(404, "Not found");
 export class Service {
   constructor(
     private readonly store: Store,
+    private readonly identity: Identity,
     private readonly clock: () => Date = () => new Date(),
   ) {}
 
@@ -65,8 +70,31 @@ export class Service {
 
   // ---------- account ----------
 
-  async me(auth: AuthUser) {
+  private async saveProfile(auth: AuthUser) {
     const user = await this.store.upsertUser(auth, this.now());
+    if (!user) throw new HttpError(410, "This account has been deleted");
+    return user;
+  }
+
+  /**
+   * Deletes the caller's account. A household they own goes with it (ownership can't be
+   * transferred), and they're removed from any others. Each step is safe to repeat, so a
+   * failure part-way through is fixed by calling this again.
+   */
+  async deleteAccount(auth: AuthUser) {
+    const now = this.now();
+    await this.store.markUserDeleting(auth.userId, now);
+    const owned = (await this.store.getUser(auth.userId))?.ownedHouseholdId;
+    if (owned) await this.store.deleteHousehold(owned);
+    for (const m of await this.store.listMemberships(auth.userId)) {
+      await this.store.removeMember(m.householdId, auth.userId);
+    }
+    await this.identity.deleteUser(auth.username);
+    await this.store.finishUserDeletion(auth.userId, now, this.nowSeconds() + TOMBSTONE_SECONDS);
+  }
+
+  async me(auth: AuthUser) {
+    const user = await this.saveProfile(auth);
     const memberships = await this.store.listMemberships(auth.userId);
     return {
       user: { id: user.userId, name: user.name, email: user.email, ownsHousehold: Boolean(user.ownedHouseholdId) },
@@ -82,7 +110,7 @@ export class Service {
     const name = cleanText(body.name, "name", 60);
     const listName = body.listName === undefined ? "Groceries" : cleanText(body.listName, "listName", 40);
     const now = this.now();
-    await this.store.upsertUser(auth, now);
+    await this.saveProfile(auth);
 
     const householdId = randomUUID();
     const result = await this.store.createHousehold({
@@ -103,7 +131,14 @@ export class Service {
     ]);
     if (!household) throw notFound();
     return {
-      household: { id: household.id, name: household.name, ownerId: household.ownerId, role: me.role, maxLists: MAX_LISTS_PER_HOUSEHOLD },
+      household: {
+        id: household.id,
+        name: household.name,
+        ownerId: household.ownerId,
+        role: me.role,
+        maxLists: MAX_LISTS_PER_HOUSEHOLD,
+        maxItems: MAX_ITEMS_PER_LIST,
+      },
       members: members
         .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))
         .map((m) => ({ userId: m.userId, name: m.name, email: m.email, role: m.role })),
@@ -142,7 +177,9 @@ export class Service {
 
   private async liveInvite(token: string): Promise<Invite> {
     const invite = await this.store.getInvite(token);
-    if (!invite || invite.expiresAt <= this.nowSeconds()) throw new HttpError(404, "This invite is invalid or has expired");
+    if (!invite || invite.expiresAt <= this.nowSeconds() || !(await this.store.getHousehold(invite.householdId))) {
+      throw new HttpError(404, "This invite is invalid or has expired");
+    }
     return invite;
   }
 
@@ -154,7 +191,7 @@ export class Service {
 
   async acceptInvite(auth: AuthUser, token: string) {
     const invite = await this.liveInvite(token);
-    await this.store.upsertUser(auth, this.now());
+    await this.saveProfile(auth);
     const member: Member = {
       householdId: invite.householdId,
       userId: auth.userId,
@@ -216,7 +253,11 @@ export class Service {
     }
     const now = this.now();
     const item: Item = { id, name: cleanText(body.name, "name", 80), checked: false, createdAt: now, updatedAt: now };
-    if (!(await this.store.items.create(lid, item))) throw new HttpError(409, "Item already exists");
+    const result = await this.store.items.create(lid, item, MAX_ITEMS_PER_LIST);
+    if (result === "exists") throw new HttpError(409, "Item already exists");
+    if (result === "limit") {
+      throw new HttpError(409, `A list can hold at most ${MAX_ITEMS_PER_LIST} items. Clear checked items to make room.`);
+    }
     return item;
   }
 
