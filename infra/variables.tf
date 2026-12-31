@@ -34,6 +34,18 @@ variable "log_retention_days" {
   default     = 14
 }
 
+variable "custom_domain" {
+  description = "Address for the site, e.g. \"groceries.example.com\" (one label below a domain that has a public Route 53 hosted zone in this account). Leave unset to use the cloudfront.net address."
+  type        = string
+  default     = null
+
+  validation {
+    # At least two labels before the TLD, so an apex domain can't be taken over by mistake.
+    condition     = var.custom_domain == null || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_domain))
+    error_message = "custom_domain must be a lowercase subdomain such as groceries.example.com, without https:// or a trailing slash."
+  }
+}
+
 # ---------- Sign-in ----------
 # Google and email + password are on by default. Leave a provider's id empty ("") to disable it.
 # Redirect URI to register with each provider: see the `idp_redirect_uri` output.

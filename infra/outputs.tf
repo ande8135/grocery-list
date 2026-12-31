@@ -1,6 +1,6 @@
 output "site_url" {
   description = "Open this on your phones."
-  value       = "https://${aws_cloudfront_distribution.site.domain_name}"
+  value       = local.site_url
 }
 
 output "site_bucket" {
@@ -9,7 +9,7 @@ output "site_bucket" {
 }
 
 output "cloudfront_distribution_id" {
-  description = "Used by scripts/deploy.sh to invalidate the cache."
+  description = "Used by deploy.sh to invalidate the cache."
   value       = aws_cloudfront_distribution.site.id
 }
 

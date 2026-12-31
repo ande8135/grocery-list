@@ -87,8 +87,10 @@ API Gateway rejects requests missing either header (401) before any Lambda runs.
 
 ```bash
 npm install
-npm run dev        # Vite on :5173 + local API on :3001 (in-memory data, no AWS needed)
-npm test           # unit tests
+# Vite on :5173 + local API on :3001 (in-memory data, no AWS needed)
+npm run dev
+# unit tests
+npm test
 npm run typecheck
 ```
 
@@ -103,32 +105,32 @@ DYNAMODB_ENDPOINT=http://localhost:8000 npm test -w backend
 
 ## Deploy
 
-Prerequisites: Node 20+, Terraform ≥ 1.6, AWS CLI with credentials for the target account, and a Google account.
+Runs in `us-east-1` at `https://grocery-list.andersolutions.net`. Needs Node 22.12+, Terraform 1.6+, the AWS CLI with credentials for the account that holds the `andersolutions.net` hosted zone, and a Google OAuth web client.
 
-1. **Configure.** Copy `infra/example.tfvars` to `infra/terraform.tfvars` (git-ignored). Choose a `cognito_domain_prefix` (for example `smith-groceries`; it must be unique in the AWS region, with no "aws", "amazon" or "cognito" in it). That fixes your sign-in redirect URI before anything is deployed:
-   `https://<prefix>.auth.<region>.amazoncognito.com/oauth2/idpresponse`
-2. **Google.** In https://console.cloud.google.com create a project, set up the OAuth consent screen (External), then create an OAuth client of type **Web application** with:
-   - Authorized JavaScript origin: `https://<prefix>.auth.<region>.amazoncognito.com`
-   - Authorized redirect URI: the redirect URI above
+1. **Configure.** `cp infra/terraform.tfvars.example infra/terraform.tfvars` and set `google_client_id`. Give `google_client_secret` there, in an `infra/*.auto.tfvars` file (these override `terraform.tfvars`), or with `export TF_VAR_google_client_secret='...'`. Both `*.tfvars` and state are git-ignored.
+2. **Google.** On the OAuth web client, add this Authorized redirect URI:
+   `https://andersolutions-grocery-list.auth.us-east-1.amazoncognito.com/oauth2/idpresponse`
+3. **Review**: `./deploy.sh --plan`. It installs, tests, builds and shows the plan, and lists anything that would be destroyed or replaced.
+4. **Deploy**: `./deploy.sh`. It shows the plan again, asks, applies, uploads the site and invalidates CloudFront. The first deploy with a custom domain takes 5-20 minutes.
 
-   Put the client ID and secret in `terraform.tfvars`, and publish the app (Audience → Publish app) so anyone can sign in rather than only listed test users.
-3. **Deploy**: `./scripts/deploy.sh`. It installs, tests, builds, runs `terraform apply` (shows the plan and asks), uploads the site to S3 and invalidates CloudFront. It prints the site URL.
-4. Open the site on each phone and use *Share → Add to Home Screen*.
+The Route 53 zone is only read. Terraform creates the certificate, its validation record, and `A`/`AAAA` records for the subdomain; nothing at the apex. To use another domain, change `custom_domain` and `cognito_domain_prefix` (or leave `custom_domain` unset for the `cloudfront.net` address).
 
-Email + password sign-up is on by default (`allow_email_password`); set it to `false` to allow Google only. Leave `cognito_domain_prefix` empty and Terraform picks `<project>-<random>` instead, in which case run `terraform -chdir=infra apply -target=aws_cognito_user_pool_domain.main` first and read the redirect URI from `terraform -chdir=infra output idp_redirect_uri`.
+**State** is local, in `infra/terraform.tfstate`. Deploy from the same checkout each time and back that file up: a fresh clone without it tries to create everything again and fails on existing names. It contains secrets.
 
-`config.json` (Cognito domain, client id, enabled providers) is written by Terraform next to the site, so the same build works anywhere. The Lambda zip is built from `backend/dist`, so always build before `terraform apply`.
+**Data protection.** The DynamoDB table (point-in-time recovery on) and the Cognito user pool have deletion protection and `prevent_destroy`, so Terraform refuses any plan that would delete or replace them. To tear the app down on purpose, remove those `lifecycle` blocks, turn deletion protection off, apply, then destroy.
 
-To add Apple or another OIDC provider later, fill in its variables (see the commented examples in `example.tfvars`), register the same redirect URI with it, and run the deploy again.
+Email + password sign-up is on by default (`allow_email_password`); set it to `false` to allow Google only. `config.json` (Cognito domain, client id, enabled providers) is written by Terraform next to the site. To add Apple or another OIDC provider later, fill in its variables (see `terraform.tfvars.example`), register the same redirect URI with it, and deploy again.
 
 Check the lock-down after deploying:
 
 ```bash
-curl -i "$(terraform -chdir=infra output -raw api_direct_url)/api/me"   # 401: direct access blocked
-curl -i "$(terraform -chdir=infra output -raw site_url)/api/me"         # 401: via CloudFront but not signed in
+# 401: direct access blocked
+curl -i "$(terraform -chdir=infra output -raw api_direct_url)/api/me"
+# 401: via CloudFront but not signed in
+curl -i "$(terraform -chdir=infra output -raw site_url)/api/me"
 ```
 
-Settings are in `infra/variables.tf`. Terraform state is local by default; a commented S3 backend is in `infra/versions.tf`.
+Settings are in `infra/variables.tf`.
 
 ### Notes and limits
 
@@ -138,7 +140,7 @@ Settings are in `infra/variables.tf`. Terraform state is local by default; a com
 - `username_attributes` can't change on an existing user pool. If you deployed an earlier version of this branch, applying this change **replaces the pool and its users**.
 - Tokens are kept in the browser's `localStorage`. They can only read and edit grocery lists, and expire after an hour (refreshed automatically for 30 days).
 - Sign-in buttons are plain text. Before sharing the app publicly, check Google's branding guidelines for their official button style.
-- Not included yet: custom domain, deleting a household, transferring ownership, emailing invites, offline mode, editing an item's name from the UI (the API supports it).
+- Not included yet: deleting a household, transferring ownership, emailing invites, offline mode, editing an item's name from the UI (the API supports it).
 
 ## Voice dictation
 

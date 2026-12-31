@@ -4,7 +4,13 @@
 # verification, password reset) and issue the tokens the API checks.
 
 resource "aws_cognito_user_pool" "main" {
-  name = var.project_name
+  name                = var.project_name
+  deletion_protection = "ACTIVE"
+
+  # Replacing the pool would sign everyone out and lose every account. Refuse instead.
+  lifecycle {
+    prevent_destroy = true
+  }
 
   # Email addresses are the usernames for password accounts. NOTE: changing this on an
   # existing pool replaces the pool (and loses its users).
@@ -64,7 +70,7 @@ locals {
   )
 
   callback_urls = concat(
-    ["https://${aws_cloudfront_distribution.site.domain_name}/"],
+    ["${local.site_url}/"],
     var.allow_localhost_signin ? ["http://localhost:5173/"] : [],
   )
 }
@@ -85,6 +91,13 @@ resource "aws_cognito_identity_provider" "google" {
     email    = "email"
     name     = "name"
     username = "sub"
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.google_client_secret != ""
+      error_message = "google_client_id is set but google_client_secret is empty. Set it in a tfvars file in infra/ or export TF_VAR_google_client_secret."
+    }
   }
 }
 

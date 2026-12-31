@@ -10,7 +10,8 @@ dist/
 *.tfstate.*
 crash.log
 *.tfvars
-!example.tfvars
+*.tfplan
+.tfplan
 # Keep the lock file committed
 !.terraform.lock.hcl
 .build/

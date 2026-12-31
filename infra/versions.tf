@@ -16,17 +16,24 @@ terraform {
     }
   }
 
-  # Local state is fine for a first try. For anything lasting, use remote state:
-  # backend "s3" {
-  #   bucket       = "my-terraform-state"
-  #   key          = "grocery-list/terraform.tfstate"
-  #   region       = "us-east-1"
-  #   use_lockfile = true
-  # }
+  # State is local (infra/terraform.tfstate, git-ignored). It exists only on the machine that deploys.
 }
 
 provider "aws" {
   region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project   = var.project_name
+      ManagedBy = "terraform"
+    }
+  }
+}
+
+# CloudFront only accepts ACM certificates from us-east-1, whatever aws_region is.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
 
   default_tags {
     tags = {
