@@ -721,9 +721,13 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.members .remove {
-  align-self: auto;
-  height: 44px;
+.member-remove {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 700;
 }
 .hh-list li {
   border-top: 1px solid var(--line);

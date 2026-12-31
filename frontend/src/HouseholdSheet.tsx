@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { api } from "./api";
 import { DeleteAccount } from "./DeleteAccount";
-import { CheckIcon, CloseIcon } from "./icons";
+import { CheckIcon } from "./icons";
 import { Sheet } from "./Sheet";
 import type { HouseholdDetail, Me } from "./types";
 
@@ -113,8 +113,8 @@ export function HouseholdSheet({
               <span>{m.role === "owner" ? "Owner" : m.email || "Member"}</span>
             </div>
             {isOwner && m.userId !== me.id && (
-              <button className="remove" onClick={() => remove(m.userId, m.name)} aria-label={`Remove ${m.name}`}>
-                <CloseIcon />
+              <button className="member-remove" onClick={() => remove(m.userId, m.name)} aria-label={`Remove ${m.name}`}>
+                Remove
               </button>
             )}
           </li>
